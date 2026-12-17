@@ -34,7 +34,7 @@ serde.workspace = true
 sp1-sdk = { workspace = true, features = ["network"] }
 thiserror.workspace = true
 tokio.workspace = true
-tower = { workspace = true, features = ["timeout"] }
+tower = { workspace = true, features = ["timeout", "util"] }
 tracing.workspace = true
 url.workspace = true
 

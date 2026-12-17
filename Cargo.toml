@@ -44,7 +44,7 @@ prover-utils = { path = "crates/prover-utils" }
 agglayer-telemetry = { git = "https://github.com/agglayer/agglayer.git", tag = "v0.4.4" }
 
 # Interop dependencies
-agglayer-elf-build = { git = "https://github.com/agglayer/interop", rev = "623e2379b807eb9856e0d629d4c3ce0f98a350b8" }
+agglayer-elf-build = { git = "https://github.com/agglayer/interop", rev = "3a44129ed794bae6b0a094c6170dd5beb72da385" }
 agglayer-evm-client = "0.18.0"
 agglayer-interop = "0.18.0"
 # prost 0.14 build of the interop gRPC types, from https://github.com/agglayer/interop/pull/296.
@@ -65,12 +65,12 @@ op-succinct-elfs = { git = "https://github.com/agglayer/op-succinct.git", tag = 
 # crate dependencies.
 p3-bn254-fr = "=0.4.3-succinct"
 p3-field = "=0.4.3-succinct"
-sp1-core-executor = "=6.9.0"
-sp1-core-machine = "=6.9.0"
-sp1-sdk = "=6.9.0"
-sp1-prover = "=6.9.0"
+sp1-core-executor = "=6.10.0"
+sp1-core-machine = "=6.10.0"
+sp1-sdk = "=6.10.0"
+sp1-prover = "=6.10.0"
 sp1-zkvm = "=6.2.2"
-sp1-build = "=6.9.0"
+sp1-build = "=6.10.0"
 
 sp1-cc-host-executor = { git = "https://github.com/succinctlabs/sp1-contract-call/", tag = "reth-1.9.3-sp1-6.2.2", features = [
     "optimism",
