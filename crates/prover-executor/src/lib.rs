@@ -317,21 +317,20 @@ impl Service<Request> for Executor {
     type Future = Pin<Box<dyn Future<Output = Result<Self::Response, Self::Error>> + Send>>;
 
     fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
-        std::task::ready!(self
-            .primary
+        // The fallback is checked only once it is needed: polling it here would
+        // reserve one of its concurrency slots for a request that may never
+        // reach it.
+        self.primary
             .poll_ready(cx)
-            .map_err(|_| Error::UnableToInitializePrimaryProver)?);
-
-        match &mut self.fallback {
-            Some(fallback) => fallback
-                .poll_ready(cx)
-                .map_err(|_| Error::UnableToInitializeFallbackProver),
-            None => Poll::Ready(Ok(())),
-        }
+            .map_err(|_| Error::UnableToInitializePrimaryProver)
     }
 
     fn call(&mut self, req: Request) -> Self::Future {
-        let mut primary = self.primary.clone();
+        // `poll_ready` may have reserved a concurrency slot in `self.primary`,
+        // and a clone does not carry it over. Use the instance that holds the
+        // slot and keep the clone, otherwise the slot is never released.
+        let clone = self.primary.clone();
+        let mut primary = std::mem::replace(&mut self.primary, clone);
         let fallback = self.fallback.clone();
 
         let fut = async move {
@@ -340,10 +339,15 @@ impl Service<Request> for Executor {
                 Ok(res) => Ok(res),
                 Err(err) => {
                     error!("Primary prover failed: {:?}", err);
-                    if let Some(mut _fallback) = fallback {
+                    if let Some(mut fallback) = fallback {
                         // If fallback prover is set, try to use it
                         info!("Repeating proving request with fallback prover...");
-                        _fallback.ready().await?.call(req).await
+                        fallback
+                            .ready()
+                            .await
+                            .map_err(|_| Error::UnableToInitializeFallbackProver)?
+                            .call(req)
+                            .await
                     } else {
                         // Return primary prover error
                         Err(err)

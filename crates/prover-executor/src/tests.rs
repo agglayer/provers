@@ -6,7 +6,9 @@ use sp1_sdk::{
     SP1PublicValues, SP1Stdin, SP1VerifyingKey, SP1_CIRCUIT_VERSION,
 };
 use tokio::sync::OnceCell;
-use tower::{service_fn, timeout::TimeoutLayer, Service, ServiceBuilder, ServiceExt};
+use tower::{
+    buffer::Buffer, service_fn, timeout::TimeoutLayer, Service, ServiceBuilder, ServiceExt,
+};
 
 use crate::{Executor, LocalExecutor, LocalProver, ProofType, Request, Response};
 const ELF: &[u8] = proposer_elfs::aggregation::ELF;
@@ -372,6 +374,84 @@ async fn executor_fails_because_of_concurrency_cpu() {
         })
         .await;
     assert!(result.is_err());
+}
+
+/// Sends two requests one after the other through a [`Buffer`], as the aggchain
+/// proof builder does. Unlike a bare `call`, the buffer polls the executor for
+/// readiness before each request.
+async fn prove_twice_through_buffer(executor: Executor) {
+    let mut prover = Buffer::new(executor, 10);
+
+    for attempt in 1..=2 {
+        let proving = async {
+            prover
+                .ready()
+                .await
+                .expect("executor is ready")
+                .call(Request {
+                    stdin: SP1Stdin::new(),
+                    proof_type: ProofType::Plonk,
+                })
+                .await
+        };
+        let result = tokio::time::timeout(Duration::from_secs(5), proving)
+            .await
+            .unwrap_or_else(|_| panic!("request {attempt} never got a concurrency slot"));
+
+        assert!(result.is_ok(), "{result:?}");
+    }
+}
+
+fn plonk_response(vkey: &SP1VerifyingKey) -> Response {
+    Response {
+        proof: SP1ProofWithPublicValues::create_mock_proof(
+            vkey,
+            SP1PublicValues::from(&[]),
+            SP1ProofMode::Plonk,
+            SP1_CIRCUIT_VERSION,
+        ),
+    }
+}
+
+#[tokio::test]
+async fn primary_with_a_single_slot_serves_requests() {
+    let vkey = vkey().await;
+    let response = plonk_response(vkey);
+    let local = Executor::build_local_service(
+        Duration::from_secs(1),
+        1,
+        service_fn(move |_: Request| {
+            let response = response.clone();
+            async move { Ok(response) }
+        }),
+    );
+
+    prove_twice_through_buffer(Executor::new_with_services(vkey.clone(), local, None)).await;
+}
+
+#[tokio::test]
+async fn fallback_with_a_single_slot_serves_requests() {
+    let vkey = vkey().await;
+    let response = plonk_response(vkey);
+    let network = Executor::build_network_service(
+        Duration::from_secs(1),
+        service_fn(|_: Request| async { Err(crate::Error::ProverFailed("failure".to_string())) }),
+    );
+    let local = Executor::build_local_service(
+        Duration::from_secs(1),
+        1,
+        service_fn(move |_: Request| {
+            let response = response.clone();
+            async move { Ok(response) }
+        }),
+    );
+
+    prove_twice_through_buffer(Executor::new_with_services(
+        vkey.clone(),
+        network,
+        Some(local),
+    ))
+    .await;
 }
 
 #[tokio::test]
